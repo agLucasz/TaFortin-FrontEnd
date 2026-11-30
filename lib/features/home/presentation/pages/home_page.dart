@@ -138,7 +138,7 @@ class HomePage extends StatelessWidget {
                             HomeMenuItem(
                               icon: Icons.restaurant,
                               title: 'Dieta',
-                              subtitle: 'Em breve',
+                              subtitle: 'Plano e calorias do dia',
                               onTap: () => context.go(AppRoutes.diet),
                             ),
                             HomeMenuItem(

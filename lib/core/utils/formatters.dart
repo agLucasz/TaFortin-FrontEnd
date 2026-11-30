@@ -61,6 +61,33 @@ abstract final class Formatters {
     return text.replaceAll('.', ',');
   }
 
+  /// Inteiro arredondado com separador de milhar: `3.010`, `-120`.
+  static String integer(double value) {
+    final rounded = value.round();
+    final digits = rounded.abs().toString();
+    final buffer = StringBuffer(rounded < 0 ? '-' : '');
+
+    for (var index = 0; index < digits.length; index++) {
+      if (index > 0 && (digits.length - index) % 3 == 0) {
+        buffer.write('.');
+      }
+      buffer.write(digits[index]);
+    }
+    return buffer.toString();
+  }
+
+  /// Calorias: `2.450 kcal`.
+  static String calories(double value) => '${integer(value)} kcal';
+
+  /// Porção ou macronutriente em gramas, sem zeros à direita: `150 g`, `12,5 g`.
+  static String grams(double value) => '${weight(value)} g';
+
+  /// Horário a partir do tempo desde 00:00: `07:30`.
+  static String time(Duration time) {
+    String twoDigits(int value) => value.toString().padLeft(2, '0');
+    return '${twoDigits(time.inHours % 24)}:${twoDigits(time.inMinutes % 60)}';
+  }
+
   /// Escolhe entre singular e plural: `plural(1, 'rotina', 'rotinas')`.
   static String plural(int count, String singular, String plural) {
     return '$count ${count == 1 ? singular : plural}';

@@ -13,6 +13,10 @@ import '../../features/auth/presentation/cubits/session_state.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/register_page.dart';
 import '../../features/auth/presentation/pages/splash_page.dart';
+import '../../features/diet/presentation/cubits/diet_cubit.dart';
+import '../../features/diet/presentation/cubits/meal_plan_editor_cubit.dart';
+import '../../features/diet/presentation/pages/diet_page.dart';
+import '../../features/diet/presentation/pages/meal_plan_editor_page.dart';
 import '../../features/home/presentation/cubits/home_cubit.dart';
 import '../../features/home/presentation/pages/home_page.dart';
 import '../../features/profile/presentation/cubits/profile_cubit.dart';
@@ -91,11 +95,8 @@ class AppRouter {
             routes: [
               GoRoute(
                 path: AppRoutes.diet,
-                builder: (context, state) => const ComingSoonPage(
-                  title: 'Dieta',
-                  description: 'Plano alimentar, calorias e proteína do dia.',
-                  icon: Icons.restaurant,
-                ),
+                builder: (context, state) =>
+                    BlocProvider(create: (_) => sl<DietCubit>()..load(), child: const DietPage()),
               ),
             ],
           ),
@@ -144,6 +145,13 @@ class AppRouter {
             child: const WorkoutEditorPage(),
           );
         },
+      ),
+      GoRoute(
+        path: AppRoutes.mealPlan,
+        builder: (context, state) => BlocProvider(
+          create: (_) => sl<MealPlanEditorCubit>()..load(),
+          child: const MealPlanEditorPage(),
+        ),
       ),
       GoRoute(
         path: AppRoutes.editProfile,

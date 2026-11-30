@@ -24,6 +24,9 @@ abstract final class AppRoutes {
 
   static String editWorkoutPath(int workoutId) => '/workouts/$workoutId/edit';
 
+  /// Criação e edição do plano alimentar (tela cheia, fora da navegação inferior).
+  static const mealPlan = '/diet/plan';
+
   /// Cadastro completo do usuário (tela cheia, fora da navegação inferior).
   static const editProfile = '/profile/edit';
 

@@ -8,6 +8,7 @@ import '../../core/network/auth_interceptor.dart';
 import '../../features/auth/auth_injection.dart';
 import '../../features/auth/data/datasources/auth_local_data_source.dart';
 import '../../features/auth/presentation/cubits/session_cubit.dart';
+import '../../features/diet/diet_injection.dart';
 import '../../features/exercises/exercises_injection.dart';
 import '../../features/home/home_injection.dart';
 import '../../features/profile/profile_injection.dart';
@@ -22,6 +23,7 @@ void configureDependencies() {
   registerExercisesDependencies(sl);
   registerWorkoutsDependencies(sl);
   registerWorkoutSessionDependencies(sl);
+  registerDietDependencies(sl);
   registerHomeDependencies(sl);
   registerProfileDependencies(sl);
 }
