@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../diet/domain/entities/daily_nutrition.dart';
 import '../../../workouts/domain/entities/workout.dart';
 import '../../../workouts/domain/entities/workout_session.dart';
 
@@ -22,6 +23,7 @@ class HomeOverview extends Equatable {
     required this.trainedWeekdays,
     this.activeWorkout,
     this.nextWorkout,
+    this.nutritionToday,
   });
 
   /// Rotinas do usuário, na ordem em que se revezam.
@@ -36,10 +38,14 @@ class HomeOverview extends Equatable {
   /// Próximo treino da rotação; `null` quando o usuário não tem rotinas.
   final Workout? nextWorkout;
 
+  /// Calorias e metas de hoje; `null` quando a dieta não pôde ser carregada
+  /// (a home continua funcionando só com os treinos).
+  final DailyNutrition? nutritionToday;
+
   /// A API ainda não guarda uma meta semanal; até lá, a meta é completar a
   /// rotação uma vez por semana (um dia por rotina).
   int get weeklyGoal => routine.length.clamp(1, DateTime.daysPerWeek);
 
   @override
-  List<Object?> get props => [routine, trainedWeekdays, activeWorkout, nextWorkout];
+  List<Object?> get props => [routine, trainedWeekdays, activeWorkout, nextWorkout, nutritionToday];
 }

@@ -30,6 +30,10 @@ class FoodLog extends Equatable {
   final DateTime date;
   final Nutrients nutrients;
 
+  /// Valores por 100 g derivados da porção, para recalcular ao editar a quantidade.
+  Nutrients get per100g =>
+      quantity <= 0 ? Nutrients.zero : nutrients.scale(Food.referenceQuantity / quantity);
+
   @override
   List<Object?> get props => [id, foodId, foodName, mealType, quantity, date, nutrients];
 }
@@ -72,6 +76,39 @@ class DailyMeal extends Equatable {
   ];
 }
 
+/// Copo de água registrado.
+class WaterLog extends Equatable {
+  const WaterLog({required this.id, required this.amount});
+
+  final int id;
+
+  /// Em ml.
+  final int amount;
+
+  @override
+  List<Object?> get props => [id, amount];
+}
+
+/// Água do dia, em ml.
+class DailyWater extends Equatable {
+  const DailyWater({this.consumed = 0, this.target, this.logs = const []});
+
+  static const empty = DailyWater();
+
+  final int consumed;
+
+  /// Meta do plano ou a sugerida pelo peso; `null` sem plano nem perfil.
+  final int? target;
+
+  /// Do mais antigo para o mais recente.
+  final List<WaterLog> logs;
+
+  WaterLog? get lastLog => logs.lastOrNull;
+
+  @override
+  List<Object?> get props => [consumed, target, logs];
+}
+
 /// Resumo de um dia (`GET /api/foodlogs/daily`).
 class DailyNutrition extends Equatable {
   const DailyNutrition({
@@ -79,6 +116,7 @@ class DailyNutrition extends Equatable {
     required this.hasMealPlan,
     this.targets,
     this.consumed = Nutrients.zero,
+    this.water = DailyWater.empty,
     this.meals = const [],
   });
 
@@ -89,6 +127,7 @@ class DailyNutrition extends Equatable {
   /// Metas do plano ou, sem plano, as sugeridas pelo perfil; `null` sem os dois.
   final NutritionTargets? targets;
   final Nutrients consumed;
+  final DailyWater water;
 
   /// Refeições do plano e as que só têm registros, na ordem do dia.
   final List<DailyMeal> meals;
@@ -103,5 +142,5 @@ class DailyNutrition extends Equatable {
   ];
 
   @override
-  List<Object?> get props => [date, hasMealPlan, targets, consumed, meals];
+  List<Object?> get props => [date, hasMealPlan, targets, consumed, water, meals];
 }

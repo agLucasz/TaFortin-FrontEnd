@@ -8,9 +8,10 @@ import 'package:tafortin/features/diet/domain/entities/meal_plan_editor_data.dar
 import 'package:tafortin/features/diet/domain/entities/meal_type.dart';
 import 'package:tafortin/features/diet/domain/entities/nutrients.dart';
 import 'package:tafortin/features/diet/domain/entities/nutrition_targets.dart';
+import 'package:tafortin/features/diet/domain/usecases/food_search_usecases.dart';
+import 'package:tafortin/features/diet/domain/usecases/generate_meal_plan_usecase.dart';
 import 'package:tafortin/features/diet/domain/usecases/get_meal_plan_editor_data_usecase.dart';
 import 'package:tafortin/features/diet/domain/usecases/save_meal_plan_usecase.dart';
-import 'package:tafortin/features/diet/domain/usecases/search_foods_usecase.dart';
 import 'package:tafortin/features/diet/presentation/cubits/meal_plan_editor_cubit.dart';
 import 'package:tafortin/features/diet/presentation/cubits/meal_plan_editor_state.dart';
 
@@ -18,7 +19,9 @@ class _MockGetData extends Mock implements GetMealPlanEditorDataUseCase {}
 
 class _MockSaveMealPlan extends Mock implements SaveMealPlanUseCase {}
 
-class _MockSearchFoods extends Mock implements SearchFoodsUseCase {}
+class _MockFoodSearch extends Mock implements FoodSearchUseCases {}
+
+class _MockGenerateMealPlan extends Mock implements GenerateMealPlanUseCase {}
 
 const _suggested = NutritionTargets(calories: 3010, protein: 160, carbohydrates: 404, fat: 84);
 
@@ -39,14 +42,19 @@ const _savedPlan = MealPlan(id: 1, name: 'Minha dieta', targets: _suggested);
 void main() {
   late _MockGetData getData;
   late _MockSaveMealPlan saveMealPlan;
-  late _MockSearchFoods searchFoods;
+  late _MockFoodSearch foodSearch;
+  late _MockGenerateMealPlan generateMealPlan;
 
-  setUpAll(() => registerFallbackValue(const MealPlanDraft()));
+  setUpAll(() {
+    registerFallbackValue(const MealPlanDraft());
+    registerFallbackValue(_suggested);
+  });
 
   setUp(() {
     getData = _MockGetData();
     saveMealPlan = _MockSaveMealPlan();
-    searchFoods = _MockSearchFoods();
+    foodSearch = _MockFoodSearch();
+    generateMealPlan = _MockGenerateMealPlan();
 
     when(() => getData()).thenAnswer(
       (_) async => const MealPlanEditorData(
@@ -60,7 +68,7 @@ void main() {
   });
 
   Future<MealPlanEditorCubit> loadedCubit() async {
-    final cubit = MealPlanEditorCubit(getData, saveMealPlan, searchFoods);
+    final cubit = MealPlanEditorCubit(getData, saveMealPlan, foodSearch, generateMealPlan);
     await cubit.load();
     return cubit;
   }
@@ -78,7 +86,7 @@ void main() {
   test('mostra a falha ao abrir e tenta de novo', () async {
     when(() => getData()).thenThrow(const NetworkException('Sem conexão.'));
 
-    final cubit = MealPlanEditorCubit(getData, saveMealPlan, searchFoods);
+    final cubit = MealPlanEditorCubit(getData, saveMealPlan, foodSearch, generateMealPlan);
     await cubit.load();
 
     expect(cubit.state.status, MealPlanEditorStatus.failure);
@@ -208,5 +216,111 @@ void main() {
     );
     expect(cubit.state.mealsError, 'A quantidade deve ser maior que zero.');
     expect(cubit.state.saveError, 'Você já tem um plano alimentar.');
+  });
+
+  test('meta de água vazia usa a sugerida pelo peso e é validada quando informada', () async {
+    final cubit = await loadedCubit();
+
+    cubit.targetChanged(MealPlanEditorCubit.waterField, '3000');
+    expect(cubit.state.draft.targets.water, 3000);
+
+    cubit.targetChanged(MealPlanEditorCubit.waterField, '');
+    expect(cubit.state.draft.targets.water, isNull);
+
+    cubit
+      ..targetChanged(MealPlanEditorCubit.waterField, '100')
+      ..addMeal(MealType.lunch)
+      ..addFood(MealType.lunch, _arroz, 100);
+    await cubit.save();
+
+    expect(cubit.state.fieldError(MealPlanEditorCubit.waterField), isNotNull);
+    verifyNever(() => saveMealPlan(any(), isEditing: any(named: 'isEditing')));
+  });
+
+  group('geração com IA', () {
+    const generated = MealPlan(
+      id: 0,
+      name: 'Plano de ganho',
+      targets: _suggested,
+      meals: [
+        PlannedMeal(
+          id: 0,
+          mealType: MealType.lunch,
+          time: Duration(hours: 12, minutes: 30),
+          items: [
+            MealPlanItem(
+              id: 0,
+              foodId: 1,
+              foodName: 'Arroz branco cozido',
+              quantity: 200,
+              nutrients: Nutrients(calories: 256, protein: 5, carbohydrates: 56.2, fat: 0.4),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    void stubGenerate() {
+      when(
+        () => generateMealPlan(
+          targets: any(named: 'targets'),
+          mealTypes: any(named: 'mealTypes'),
+          preferences: any(named: 'preferences'),
+        ),
+      ).thenAnswer((_) async => generated);
+    }
+
+    test('troca as refeições pelas sugeridas e usa o nome da IA num plano novo', () async {
+      stubGenerate();
+      final cubit = await loadedCubit();
+      cubit.targetChanged(MealPlanEditorCubit.caloriesField, '2800');
+
+      final ok = await cubit.generate(
+        mealTypes: const [MealType.lunch],
+        preferences: 'sem lactose',
+      );
+
+      expect(ok, isTrue);
+      expect(cubit.state.isGenerating, isFalse);
+      expect(cubit.state.draft.name, 'Plano de ganho');
+      expect(cubit.state.draft.targets.calories, 2800);
+      expect(cubit.state.draft.meals.single.items.single.quantity, 200);
+      expect(cubit.state.hasUnsavedChanges, isTrue);
+      verify(
+        () => generateMealPlan(
+          targets: _suggested.copyWith(calories: 2800),
+          mealTypes: const [MealType.lunch],
+          preferences: 'sem lactose',
+        ),
+      ).called(1);
+    });
+
+    test('mantém o nome que o usuário digitou', () async {
+      stubGenerate();
+      final cubit = await loadedCubit();
+      cubit.nameChanged('Dieta do verão');
+
+      await cubit.generate(mealTypes: const [MealType.lunch]);
+
+      expect(cubit.state.draft.name, 'Dieta do verão');
+    });
+
+    test('quem não é Premium recebe o convite para assinar', () async {
+      when(
+        () => generateMealPlan(
+          targets: any(named: 'targets'),
+          mealTypes: any(named: 'mealTypes'),
+          preferences: any(named: 'preferences'),
+        ),
+      ).thenThrow(const ForbiddenException());
+      final cubit = await loadedCubit();
+
+      final ok = await cubit.generate(mealTypes: const [MealType.lunch]);
+
+      expect(ok, isFalse);
+      expect(cubit.state.isGenerating, isFalse);
+      expect(cubit.state.generateError, MealPlanEditorCubit.premiumMessage);
+      expect(cubit.state.draft.meals, isEmpty);
+    });
   });
 }

@@ -6,7 +6,7 @@ import 'presentation/cubits/home_cubit.dart';
 void registerHomeDependencies(GetIt sl) {
   sl
     // Domain
-    ..registerLazySingleton(() => GetHomeOverviewUseCase(sl()))
+    ..registerLazySingleton(() => GetHomeOverviewUseCase(sl(), dietRepository: sl()))
     // Presentation
-    ..registerFactory(() => HomeCubit(sl(), sl(), sl()));
+    ..registerFactory(() => HomeCubit(sl(), sl(), sl(), watchDietChanges: sl()));
 }

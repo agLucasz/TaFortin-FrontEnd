@@ -14,7 +14,9 @@ class DietState extends Equatable {
     this.daily,
     this.errorMessage,
     this.savingMeal,
-    this.deletingLogId,
+    this.busyLogId,
+    this.isSavingWater = false,
+    this.isCopying = false,
     this.isDeletingPlan = false,
     this.actionError,
   });
@@ -33,21 +35,24 @@ class DietState extends Equatable {
   /// Falha ao carregar o dia.
   final String? errorMessage;
 
-  /// Refeição sendo registrada.
+  /// Refeição recebendo alimentos.
   final MealType? savingMeal;
 
-  /// Registro do diário sendo excluído.
-  final int? deletingLogId;
+  /// Registro do diário sendo alterado ou excluído.
+  final int? busyLogId;
+  final bool isSavingWater;
+  final bool isCopying;
   final bool isDeletingPlan;
 
-  /// Falha ao registrar ou excluir; exibida uma vez.
+  /// Falha de uma ação; exibida uma vez.
   final String? actionError;
 
   bool get isLoading => status == DietStatus.loading;
 
   bool get isToday => date == today;
 
-  bool get isBusy => savingMeal != null || deletingLogId != null || isDeletingPlan;
+  bool get isBusy =>
+      savingMeal != null || busyLogId != null || isSavingWater || isCopying || isDeletingPlan;
 
   DietState copyWith({
     DateTime? date,
@@ -55,7 +60,9 @@ class DietState extends Equatable {
     ValueGetter<DailyNutrition?>? daily,
     ValueGetter<String?>? errorMessage,
     ValueGetter<MealType?>? savingMeal,
-    ValueGetter<int?>? deletingLogId,
+    ValueGetter<int?>? busyLogId,
+    bool? isSavingWater,
+    bool? isCopying,
     bool? isDeletingPlan,
     ValueGetter<String?>? actionError,
   }) {
@@ -66,7 +73,9 @@ class DietState extends Equatable {
       daily: daily == null ? this.daily : daily(),
       errorMessage: errorMessage == null ? this.errorMessage : errorMessage(),
       savingMeal: savingMeal == null ? this.savingMeal : savingMeal(),
-      deletingLogId: deletingLogId == null ? this.deletingLogId : deletingLogId(),
+      busyLogId: busyLogId == null ? this.busyLogId : busyLogId(),
+      isSavingWater: isSavingWater ?? this.isSavingWater,
+      isCopying: isCopying ?? this.isCopying,
       isDeletingPlan: isDeletingPlan ?? this.isDeletingPlan,
       actionError: actionError == null ? this.actionError : actionError(),
     );
@@ -80,7 +89,9 @@ class DietState extends Equatable {
     daily,
     errorMessage,
     savingMeal,
-    deletingLogId,
+    busyLogId,
+    isSavingWater,
+    isCopying,
     isDeletingPlan,
     actionError,
   ];

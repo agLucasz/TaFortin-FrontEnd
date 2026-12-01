@@ -138,7 +138,7 @@ class HomePage extends StatelessWidget {
                             HomeMenuItem(
                               icon: Icons.restaurant,
                               title: 'Dieta',
-                              subtitle: 'Plano e calorias do dia',
+                              subtitle: _dietSummary(overview),
                               onTap: () => context.go(AppRoutes.diet),
                             ),
                             HomeMenuItem(
@@ -165,6 +165,20 @@ class HomePage extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// `704 / 3.010 kcal hoje`, ou um convite quando não há dados.
+  static String _dietSummary(HomeOverview? overview) {
+    final nutrition = overview?.nutritionToday;
+    if (nutrition == null) {
+      return 'Plano e calorias do dia';
+    }
+
+    final consumed = Formatters.integer(nutrition.consumed.calories);
+    final targets = nutrition.targets;
+    return targets == null
+        ? '$consumed kcal hoje'
+        : '$consumed / ${Formatters.integer(targets.calories.toDouble())} kcal hoje';
   }
 
   static String _routineSummary(HomeOverview? overview) {

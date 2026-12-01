@@ -21,6 +21,8 @@ abstract final class ApiErrorMapper {
         errors: _parseErrors(data),
       ),
       401 => UnauthorizedException(title ?? 'Não autorizado.'),
+      // As policies de plano (Premium) respondem 403 sem corpo.
+      403 => title != null ? ForbiddenException(title) : const ForbiddenException(),
       404 => NotFoundException(title ?? 'Recurso não encontrado.'),
       _ => title != null ? ServerException(title) : const ServerException(),
     };

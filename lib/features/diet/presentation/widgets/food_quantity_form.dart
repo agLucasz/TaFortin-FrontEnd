@@ -10,8 +10,9 @@ import '../../domain/entities/meal_plan_draft.dart';
 import '../../domain/entities/nutrients.dart';
 import 'nutrient_text.dart';
 
-/// Ajuste da porção (em gramas) de um alimento, mostrando calorias e macros
-/// da porção enquanto o usuário digita.
+/// Ajuste da porção de um alimento, em gramas ou em medidas caseiras
+/// ("2 × 1 fatia"), mostrando calorias e macros enquanto o usuário digita.
+/// Sempre confirma em gramas.
 class FoodQuantityForm extends StatefulWidget {
   const FoodQuantityForm({
     super.key,
@@ -19,14 +20,18 @@ class FoodQuantityForm extends StatefulWidget {
     required this.per100g,
     required this.confirmLabel,
     required this.onConfirm,
-    this.initialQuantity = MealItemDraft.defaultQuantity,
+    this.servings = const [],
+    this.initialQuantity,
   });
 
   final String foodName;
   final Nutrients per100g;
   final String confirmLabel;
   final ValueChanged<double> onConfirm;
-  final double initialQuantity;
+  final List<FoodServing> servings;
+
+  /// Em gramas. Sem valor, começa em 1 medida caseira (ou 100 g sem medidas).
+  final double? initialQuantity;
 
   @override
   State<FoodQuantityForm> createState() => _FoodQuantityFormState();
@@ -34,11 +39,15 @@ class FoodQuantityForm extends StatefulWidget {
 
 class _FoodQuantityFormState extends State<FoodQuantityForm> {
   /// Até 9999 com uma casa, aceitando vírgula ou ponto.
-  static final _quantityPattern = RegExp(r'^\d{0,4}([.,]\d?)?$');
-  static const _shortcuts = [50.0, 100.0, 150.0, 200.0];
+  static final _amountPattern = RegExp(r'^\d{0,4}([.,]\d?)?$');
+  static const _gramShortcuts = [50.0, 100.0, 150.0, 200.0];
+  static const _servingShortcuts = [0.5, 1.0, 2.0, 3.0];
 
-  late double _quantity = widget.initialQuantity;
-  late final _controller = TextEditingController(text: Formatters.weight(widget.initialQuantity));
+  /// Medida escolhida; `null` em gramas.
+  late FoodServing? _serving = widget.initialQuantity == null ? widget.servings.firstOrNull : null;
+  late double _amount =
+      widget.initialQuantity ?? (_serving == null ? MealItemDraft.defaultQuantity : 1);
+  late final _controller = TextEditingController(text: Formatters.weight(_amount));
 
   @override
   void dispose() {
@@ -46,21 +55,37 @@ class _FoodQuantityFormState extends State<FoodQuantityForm> {
     super.dispose();
   }
 
+  double get _quantity => _serving == null ? _amount : _amount * _serving!.quantity;
+
   bool get _isValid => _quantity > 0 && _quantity <= MealItemDraft.maxQuantity;
 
   void _onTyped(String text) {
-    setState(() => _quantity = double.tryParse(text.replaceAll(',', '.')) ?? 0);
+    setState(() => _amount = double.tryParse(text.replaceAll(',', '.')) ?? 0);
   }
 
-  void _setQuantity(double quantity) {
-    setState(() => _quantity = quantity);
-    _controller.text = Formatters.weight(quantity);
+  void _setAmount(double amount) {
+    setState(() => _amount = amount);
+    _controller.text = Formatters.weight(amount);
+  }
+
+  /// Troca a unidade mantendo a mesma porção, quando possível.
+  void _selectUnit(FoodServing? serving) {
+    if (serving == _serving) {
+      return;
+    }
+
+    final grams = _quantity;
+    setState(() => _serving = serving);
+    _setAmount(
+      serving == null ? (grams > 0 ? grams.roundToDouble() : MealItemDraft.defaultQuantity) : 1,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final nutrients = widget.per100g.scale(_quantity / Food.referenceQuantity);
+    final serving = _serving;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -77,7 +102,33 @@ class _FoodQuantityFormState extends State<FoodQuantityForm> {
           textAlign: TextAlign.center,
           style: textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
         ),
-        const SizedBox(height: 24),
+        if (widget.servings.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text('MEDIDA', style: AppTypography.label),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final item in widget.servings) ...[
+                  ChoicePill(
+                    label: '${item.description} (${Formatters.grams(item.quantity)})',
+                    selected: serving == item,
+                    onTap: () => _selectUnit(item),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                ChoicePill(
+                  label: 'Gramas',
+                  selected: serving == null,
+                  onTap: () => _selectUnit(null),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
         Text('QUANTIDADE', style: AppTypography.label),
         const SizedBox(height: 10),
         TextField(
@@ -88,13 +139,13 @@ class _FoodQuantityFormState extends State<FoodQuantityForm> {
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [
             TextInputFormatter.withFunction(
-              (oldValue, newValue) =>
-                  _quantityPattern.hasMatch(newValue.text) ? newValue : oldValue,
+              (oldValue, newValue) => _amountPattern.hasMatch(newValue.text) ? newValue : oldValue,
             ),
           ],
           decoration: InputDecoration(
-            suffixText: 'g',
+            suffixText: serving == null ? 'g' : '× ${serving.description}',
             suffixStyle: textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+            helperText: serving == null || !_isValid ? null : '= ${Formatters.grams(_quantity)}',
             errorText: _quantity > MealItemDraft.maxQuantity
                 ? 'No máximo ${Formatters.grams(MealItemDraft.maxQuantity)}.'
                 : null,
@@ -103,14 +154,17 @@ class _FoodQuantityFormState extends State<FoodQuantityForm> {
         const SizedBox(height: 12),
         Row(
           children: [
-            for (final (index, shortcut) in _shortcuts.indexed) ...[
+            for (final (index, shortcut)
+                in (serving == null ? _gramShortcuts : _servingShortcuts).indexed) ...[
               if (index > 0) const SizedBox(width: 8),
               Expanded(
                 child: ChoicePill(
-                  label: Formatters.grams(shortcut),
-                  selected: _quantity == shortcut,
+                  label: serving == null
+                      ? Formatters.grams(shortcut)
+                      : '${Formatters.weight(shortcut)}×',
+                  selected: _amount == shortcut,
                   height: 36,
-                  onTap: () => _setQuantity(shortcut),
+                  onTap: () => _setAmount(shortcut),
                 ),
               ),
             ],
@@ -150,13 +204,14 @@ class _FoodQuantityFormState extends State<FoodQuantityForm> {
   }
 }
 
-/// Ajuste da porção de um alimento já escolhido. Devolve `null` se o usuário
-/// fechar sem confirmar.
+/// Ajuste da porção de um alimento já escolhido. Devolve a quantidade em
+/// gramas, ou `null` se o usuário fechar sem confirmar.
 Future<double?> showFoodQuantitySheet(
   BuildContext context, {
   required String foodName,
   required Nutrients per100g,
   required double initialQuantity,
+  List<FoodServing> servings = const [],
   String confirmLabel = 'Salvar',
 }) {
   return showModalBottomSheet<double>(
@@ -170,6 +225,7 @@ Future<double?> showFoodQuantitySheet(
           child: FoodQuantityForm(
             foodName: foodName,
             per100g: per100g,
+            servings: servings,
             initialQuantity: initialQuantity,
             confirmLabel: confirmLabel,
             onConfirm: (quantity) => Navigator.of(context).pop(quantity),

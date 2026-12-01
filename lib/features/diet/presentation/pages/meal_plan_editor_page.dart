@@ -17,6 +17,7 @@ import '../cubits/meal_plan_editor_state.dart';
 import '../widgets/editor_meal_card.dart';
 import '../widgets/food_quantity_form.dart';
 import '../widgets/food_search_sheet.dart';
+import '../widgets/generate_meal_plan_sheet.dart';
 import '../widgets/meal_type_picker_sheet.dart';
 import '../widgets/nutrient_text.dart';
 
@@ -36,6 +37,7 @@ class _MealPlanEditorPageState extends State<MealPlanEditorPage> {
   final _proteinController = TextEditingController();
   final _carbohydratesController = TextEditingController();
   final _fatController = TextEditingController();
+  final _waterController = TextEditingController();
 
   @override
   void dispose() {
@@ -44,6 +46,7 @@ class _MealPlanEditorPageState extends State<MealPlanEditorPage> {
     _proteinController.dispose();
     _carbohydratesController.dispose();
     _fatController.dispose();
+    _waterController.dispose();
     super.dispose();
   }
 
@@ -58,6 +61,7 @@ class _MealPlanEditorPageState extends State<MealPlanEditorPage> {
     _proteinController.text = '${targets.protein}';
     _carbohydratesController.text = '${targets.carbohydrates}';
     _fatController.text = '${targets.fat}';
+    _waterController.text = targets.water?.toString() ?? '';
   }
 
   void _applySuggestion(MealPlanEditorState state) {
@@ -96,6 +100,56 @@ class _MealPlanEditorPageState extends State<MealPlanEditorPage> {
     }
   }
 
+  /// Pede o plano à IA com as metas atuais; o resultado substitui as
+  /// refeições do rascunho.
+  Future<void> _generate(MealPlanEditorState state) async {
+    final cubit = context.read<MealPlanEditorCubit>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (state.draft.meals.isNotEmpty) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Substituir as refeições?'),
+          content: const Text(
+            'A IA vai montar novas refeições no lugar das atuais. Nada é salvo até você '
+            'tocar em salvar.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Gerar mesmo assim'),
+            ),
+          ],
+        ),
+      );
+      if (replace != true || !mounted) {
+        return;
+      }
+    }
+
+    final options = await showGenerateMealPlanSheet(
+      context,
+      initialMealTypes: [for (final meal in state.draft.meals) meal.mealType],
+    );
+    if (options == null || !mounted) {
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    if (await cubit.generate(mealTypes: options.mealTypes, preferences: options.preferences)) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Plano sugerido pela IA. Revise as porções e salve.')),
+        );
+    }
+  }
+
   void _submit() {
     FocusScope.of(context).unfocus();
     context.read<MealPlanEditorCubit>().save();
@@ -113,6 +167,13 @@ class _MealPlanEditorPageState extends State<MealPlanEditorPage> {
         BlocListener<MealPlanEditorCubit, MealPlanEditorState>(
           listenWhen: (previous, current) => !previous.isSaved && current.isSaved,
           listener: (context, state) => context.pop(true),
+        ),
+        BlocListener<MealPlanEditorCubit, MealPlanEditorState>(
+          listenWhen: (previous, current) =>
+              previous.generateError != current.generateError && current.generateError != null,
+          listener: (context, state) => ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(state.generateError!))),
         ),
       ],
       child: BlocBuilder<MealPlanEditorCubit, MealPlanEditorState>(
@@ -146,19 +207,37 @@ class _MealPlanEditorPageState extends State<MealPlanEditorPage> {
                                 // `maybePop` respeita o aviso de alterações não salvas.
                                 onPressed: () => Navigator.of(context).maybePop(),
                               ),
+                              const Spacer(),
+                              if (isReady)
+                                TextButton.icon(
+                                  onPressed: state.isGenerating || state.isSaving
+                                      ? null
+                                      : () => _generate(state),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: AppColors.textPrimary,
+                                  ),
+                                  icon: const Icon(Icons.auto_awesome, size: 18),
+                                  label: const Text('Gerar com IA'),
+                                ),
                             ],
                           ),
                         ),
                         Expanded(
                           child: isReady
-                              ? _EditorContent(
-                                  state: state,
-                                  nameController: _nameController,
-                                  caloriesController: _caloriesController,
-                                  proteinController: _proteinController,
-                                  carbohydratesController: _carbohydratesController,
-                                  fatController: _fatController,
-                                  onApplySuggestion: () => _applySuggestion(state),
+                              ? Stack(
+                                  children: [
+                                    _EditorContent(
+                                      state: state,
+                                      nameController: _nameController,
+                                      caloriesController: _caloriesController,
+                                      proteinController: _proteinController,
+                                      carbohydratesController: _carbohydratesController,
+                                      fatController: _fatController,
+                                      waterController: _waterController,
+                                      onApplySuggestion: () => _applySuggestion(state),
+                                    ),
+                                    if (state.isGenerating) const _GeneratingOverlay(),
+                                  ],
                                 )
                               : _LoadingOrError(state: state),
                         ),
@@ -168,7 +247,7 @@ class _MealPlanEditorPageState extends State<MealPlanEditorPage> {
                             child: LoadingButton(
                               label: state.isEditing ? 'Salvar alterações' : 'Criar plano',
                               isLoading: state.isSaving,
-                              onPressed: _submit,
+                              onPressed: state.isGenerating ? null : _submit,
                             ),
                           ),
                       ],
@@ -192,6 +271,7 @@ class _EditorContent extends StatelessWidget {
     required this.proteinController,
     required this.carbohydratesController,
     required this.fatController,
+    required this.waterController,
     required this.onApplySuggestion,
   });
 
@@ -201,6 +281,7 @@ class _EditorContent extends StatelessWidget {
   final TextEditingController proteinController;
   final TextEditingController carbohydratesController;
   final TextEditingController fatController;
+  final TextEditingController waterController;
   final VoidCallback onApplySuggestion;
 
   Future<void> _addMeal(BuildContext context) async {
@@ -222,7 +303,7 @@ class _EditorContent extends StatelessWidget {
     final selection = await showFoodSearchSheet(
       context,
       title: 'Adicionar em ${meal.mealType.label}',
-      search: cubit.searchFoods,
+      search: cubit.foodSearch,
     );
     if (selection != null) {
       cubit.addFood(meal.mealType, selection.food, selection.quantity);
@@ -273,7 +354,7 @@ class _EditorContent extends StatelessWidget {
     final cubit = context.read<MealPlanEditorCubit>();
     final textTheme = Theme.of(context).textTheme;
     final draft = state.draft;
-    final enabled = !state.isSaving;
+    final enabled = !state.isSaving && !state.isGenerating;
 
     Widget targetField(
       TextEditingController controller,
@@ -388,10 +469,32 @@ class _EditorContent extends StatelessWidget {
                 MealPlanEditorCubit.fatField,
                 'Gorduras',
                 'g',
-                TextInputAction.done,
+                TextInputAction.next,
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 16),
+        AppTextField(
+          controller: waterController,
+          label: 'Água (opcional)',
+          hintText: 'Automática: 35 ml por kg',
+          errorText: state.fieldError(MealPlanEditorCubit.waterField),
+          onChanged: (text) => cubit.targetChanged(MealPlanEditorCubit.waterField, text),
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(5),
+          ],
+          suffix: Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Align(
+              widthFactor: 1,
+              child: Text('ml', style: textTheme.bodyMedium?.copyWith(color: AppColors.textMuted)),
+            ),
+          ),
+          textInputAction: TextInputAction.done,
+          enabled: enabled,
         ),
         if (state.saveError != null) ...[
           const SizedBox(height: 20),
@@ -510,6 +613,49 @@ class _LoadingOrError extends StatelessWidget {
               label: const Text('Tentar novamente'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Enquanto a IA monta o plano (pode levar até um minuto).
+class _GeneratingOverlay extends StatelessWidget {
+  const _GeneratingOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return Positioned.fill(
+      child: ColoredBox(
+        color: AppColors.background.withValues(alpha: 0.85),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox.square(
+                  dimension: 28,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'A IA está montando seu plano',
+                  textAlign: TextAlign.center,
+                  style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Escolhendo alimentos e porções para chegar nas suas metas. '
+                  'Isso pode levar até um minuto.',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium?.copyWith(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

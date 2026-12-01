@@ -34,6 +34,7 @@ void main() {
       'proteinTarget': 160,
       'carbohydrateTarget': 400,
       'fatTarget': 80,
+      'waterTarget': null,
       'meals': [
         {
           'mealType': 3,

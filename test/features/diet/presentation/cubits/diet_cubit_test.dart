@@ -8,11 +8,16 @@ import 'package:tafortin/features/diet/domain/entities/food.dart';
 import 'package:tafortin/features/diet/domain/entities/meal_plan.dart';
 import 'package:tafortin/features/diet/domain/entities/meal_type.dart';
 import 'package:tafortin/features/diet/domain/entities/nutrients.dart';
+import 'package:tafortin/features/diet/domain/usecases/copy_food_logs_usecase.dart';
 import 'package:tafortin/features/diet/domain/usecases/delete_food_log_usecase.dart';
 import 'package:tafortin/features/diet/domain/usecases/delete_meal_plan_usecase.dart';
+import 'package:tafortin/features/diet/domain/usecases/delete_water_log_usecase.dart';
+import 'package:tafortin/features/diet/domain/usecases/diet_diary_usecases.dart';
+import 'package:tafortin/features/diet/domain/usecases/food_search_usecases.dart';
 import 'package:tafortin/features/diet/domain/usecases/get_daily_nutrition_usecase.dart';
 import 'package:tafortin/features/diet/domain/usecases/log_food_usecase.dart';
-import 'package:tafortin/features/diet/domain/usecases/search_foods_usecase.dart';
+import 'package:tafortin/features/diet/domain/usecases/log_water_usecase.dart';
+import 'package:tafortin/features/diet/domain/usecases/update_food_log_usecase.dart';
 import 'package:tafortin/features/diet/domain/usecases/watch_diet_changes_usecase.dart';
 import 'package:tafortin/features/diet/presentation/cubits/diet_cubit.dart';
 import 'package:tafortin/features/diet/presentation/cubits/diet_state.dart';
@@ -21,11 +26,19 @@ class _MockGetDaily extends Mock implements GetDailyNutritionUseCase {}
 
 class _MockLogFood extends Mock implements LogFoodUseCase {}
 
+class _MockUpdateFoodLog extends Mock implements UpdateFoodLogUseCase {}
+
 class _MockDeleteFoodLog extends Mock implements DeleteFoodLogUseCase {}
+
+class _MockCopyFoodLogs extends Mock implements CopyFoodLogsUseCase {}
+
+class _MockLogWater extends Mock implements LogWaterUseCase {}
+
+class _MockDeleteWaterLog extends Mock implements DeleteWaterLogUseCase {}
 
 class _MockDeleteMealPlan extends Mock implements DeleteMealPlanUseCase {}
 
-class _MockSearchFoods extends Mock implements SearchFoodsUseCase {}
+class _MockFoodSearch extends Mock implements FoodSearchUseCases {}
 
 class _MockWatchChanges extends Mock implements WatchDietChangesUseCase {}
 
@@ -41,29 +54,54 @@ const _paoFrances = MealPlanItem(
 
 const _breakfast = DailyMeal(mealType: MealType.breakfast, plannedItems: [_paoFrances]);
 
-DailyNutrition _dayOf(DateTime date) =>
-    DailyNutrition(date: date, hasMealPlan: true, meals: const [_breakfast]);
+DailyNutrition _dayOf(DateTime date) => DailyNutrition(
+  date: date,
+  hasMealPlan: true,
+  water: const DailyWater(
+    consumed: 500,
+    target: 2800,
+    logs: [WaterLog(id: 1, amount: 200), WaterLog(id: 2, amount: 300)],
+  ),
+  meals: const [_breakfast],
+);
+
+FoodLog _log({MealType mealType = MealType.breakfast}) => FoodLog(
+  id: 7,
+  foodId: 8,
+  foodName: 'Pão francês',
+  mealType: mealType,
+  quantity: 50,
+  date: _today,
+  nutrients: const Nutrients(calories: 150),
+);
 
 void main() {
   late _MockGetDaily getDaily;
   late _MockLogFood logFood;
+  late _MockUpdateFoodLog updateFoodLog;
   late _MockDeleteFoodLog deleteFoodLog;
+  late _MockCopyFoodLogs copyFoodLogs;
+  late _MockLogWater logWater;
+  late _MockDeleteWaterLog deleteWaterLog;
   late _MockDeleteMealPlan deleteMealPlan;
-  late _MockSearchFoods searchFoods;
   late _MockWatchChanges watchChanges;
   late StreamController<void> changes;
 
   setUpAll(() {
     registerFallbackValue(DateTime(2000));
     registerFallbackValue(MealType.breakfast);
+    registerFallbackValue(_log());
   });
 
   setUp(() {
     getDaily = _MockGetDaily();
     logFood = _MockLogFood();
+    updateFoodLog = _MockUpdateFoodLog();
     deleteFoodLog = _MockDeleteFoodLog();
+    copyFoodLogs = _MockCopyFoodLogs();
+    logWater = _MockLogWater();
+    deleteWaterLog = _MockDeleteWaterLog();
     deleteMealPlan = _MockDeleteMealPlan();
-    searchFoods = _MockSearchFoods();
     watchChanges = _MockWatchChanges();
     changes = StreamController<void>.broadcast();
 
@@ -83,10 +121,16 @@ void main() {
 
   DietCubit build() => DietCubit(
     getDaily,
-    logFood,
-    deleteFoodLog,
-    deleteMealPlan,
-    searchFoods,
+    DietDiaryUseCases(
+      logFood: logFood,
+      updateFoodLog: updateFoodLog,
+      deleteFoodLog: deleteFoodLog,
+      copyFoodLogs: copyFoodLogs,
+      logWater: logWater,
+      deleteWaterLog: deleteWaterLog,
+      deleteMealPlan: deleteMealPlan,
+    ),
+    _MockFoodSearch(),
     watchChanges,
     // Meio da tarde: o dia exibido é só a data.
     now: () => DateTime(2026, 11, 30, 15, 42),
@@ -135,7 +179,18 @@ void main() {
     await cubit.close();
   });
 
-  test('registra a refeição como planejada e recarrega o dia', () async {
+  test('recarrega quando a dieta muda (aqui ou em outra tela)', () async {
+    final cubit = build();
+    await cubit.load();
+
+    changes.add(null);
+    await pumpEventQueue();
+
+    verify(() => getDaily(_today)).called(2);
+    await cubit.close();
+  });
+
+  test('registra a refeição como planejada no dia exibido', () async {
     final cubit = build();
     await cubit.load();
 
@@ -150,7 +205,6 @@ void main() {
         portions: const [FoodPortion(foodId: 8, quantity: 50)],
       ),
     ).called(1);
-    verify(() => getDaily(_today)).called(2);
     await cubit.close();
   });
 
@@ -176,35 +230,91 @@ void main() {
     await cubit.close();
   });
 
+  test('move um registro para outra refeição', () async {
+    when(
+      () => updateFoodLog(
+        any(),
+        quantity: any(named: 'quantity'),
+        mealType: any(named: 'mealType'),
+      ),
+    ).thenAnswer((_) async => _log(mealType: MealType.dinner));
+    final cubit = build();
+    await cubit.load();
+
+    expect(await cubit.updateLog(_log(), mealType: MealType.dinner), isTrue);
+    expect(cubit.state.busyLogId, isNull);
+    verify(() => updateFoodLog(_log(), mealType: MealType.dinner)).called(1);
+    await cubit.close();
+  });
+
   test('exclui um registro do diário', () async {
     when(() => deleteFoodLog(7)).thenAnswer((_) async {});
     final cubit = build();
     await cubit.load();
 
-    final log = FoodLog(
-      id: 7,
-      foodId: 8,
-      foodName: 'Pão francês',
-      mealType: MealType.breakfast,
-      quantity: 50,
-      date: _today,
-      nutrients: Nutrients.zero,
-    );
-
-    expect(await cubit.deleteLog(log), isTrue);
-    expect(cubit.state.deletingLogId, isNull);
+    expect(await cubit.deleteLog(_log()), isTrue);
+    expect(cubit.state.busyLogId, isNull);
     verify(() => deleteFoodLog(7)).called(1);
     await cubit.close();
   });
 
-  test('recarrega quando o plano muda em outra tela', () async {
+  test('copia uma refeição de outro dia para o dia exibido', () async {
+    when(
+      () => copyFoodLogs(
+        from: any(named: 'from'),
+        to: any(named: 'to'),
+        mealType: any(named: 'mealType'),
+      ),
+    ).thenAnswer((_) async => [_log(), _log()]);
     final cubit = build();
     await cubit.load();
 
-    changes.add(null);
-    await pumpEventQueue();
+    final copied = await cubit.copyFrom(DateTime(2026, 11, 28, 9), mealType: MealType.lunch);
 
-    verify(() => getDaily(_today)).called(2);
+    expect(copied, 2);
+    expect(cubit.state.isCopying, isFalse);
+    verify(() => copyFoodLogs(from: DateTime(2026, 11, 28), to: _today, mealType: MealType.lunch))
+        .called(1);
+    await cubit.close();
+  });
+
+  test('registra água e desfaz o último copo', () async {
+    when(
+      () => logWater(
+        date: any(named: 'date'),
+        amount: any(named: 'amount'),
+      ),
+    ).thenAnswer((_) async {});
+    when(() => deleteWaterLog(any())).thenAnswer((_) async {});
+    final cubit = build();
+    await cubit.load();
+
+    expect(await cubit.logWater(500), isTrue);
+    verify(() => logWater(date: _today, amount: 500)).called(1);
+
+    expect(await cubit.undoLastWater(), isTrue);
+    verify(() => deleteWaterLog(2)).called(1);
+    expect(cubit.state.isSavingWater, isFalse);
+    await cubit.close();
+  });
+
+  test('ignora uma nova ação enquanto outra está em andamento', () async {
+    final pending = Completer<void>();
+    when(
+      () => logWater(
+        date: any(named: 'date'),
+        amount: any(named: 'amount'),
+      ),
+    ).thenAnswer((_) => pending.future);
+    final cubit = build();
+    await cubit.load();
+
+    final first = cubit.logWater(200);
+    expect(await cubit.deleteLog(_log()), isFalse);
+    verifyNever(() => deleteFoodLog(any()));
+
+    pending.complete();
+    expect(await first, isTrue);
     await cubit.close();
   });
 }

@@ -12,6 +12,7 @@ class DailyNutritionModel {
     this.mealPlanId,
     this.targets,
     required this.consumed,
+    required this.water,
     required this.meals,
   });
 
@@ -23,6 +24,7 @@ class DailyNutritionModel {
       mealPlanId: json['mealPlanId'] as int?,
       targets: targets == null ? null : NutritionTargetsModel.fromJson(targets),
       consumed: NutrientsModel.fromJson(json['consumed'] as Map<String, dynamic>?),
+      water: DailyWaterModel.fromJson(json['water'] as Map<String, dynamic>?),
       meals: [
         for (final item in json['meals'] as List? ?? const [])
           DailyMealModel.fromJson(item as Map<String, dynamic>),
@@ -34,6 +36,7 @@ class DailyNutritionModel {
   final int? mealPlanId;
   final NutritionTargetsModel? targets;
   final NutrientsModel consumed;
+  final DailyWaterModel water;
   final List<DailyMealModel> meals;
 
   DailyNutrition toEntity() => DailyNutrition(
@@ -41,8 +44,52 @@ class DailyNutritionModel {
     hasMealPlan: mealPlanId != null,
     targets: targets?.toEntity(),
     consumed: consumed.toEntity(),
+    water: water.toEntity(),
     meals: [for (final meal in meals) ?meal.toEntity()],
   );
+}
+
+/// `DailyWaterDto`: água do dia em ml.
+class DailyWaterModel {
+  const DailyWaterModel({required this.consumed, this.target, required this.logs});
+
+  factory DailyWaterModel.fromJson(Map<String, dynamic>? json) {
+    return DailyWaterModel(
+      consumed: (json?['consumed'] as num? ?? 0).toInt(),
+      target: (json?['target'] as num?)?.toInt(),
+      logs: [
+        for (final item in json?['logs'] as List? ?? const [])
+          WaterLogModel.fromJson(item as Map<String, dynamic>),
+      ],
+    );
+  }
+
+  final int consumed;
+  final int? target;
+  final List<WaterLogModel> logs;
+
+  DailyWater toEntity() => DailyWater(
+    consumed: consumed,
+    target: target,
+    logs: [for (final log in logs) log.toEntity()],
+  );
+}
+
+/// `WaterLogDto`; `amount` em ml.
+class WaterLogModel {
+  const WaterLogModel({required this.waterLogId, required this.amount});
+
+  factory WaterLogModel.fromJson(Map<String, dynamic> json) {
+    return WaterLogModel(
+      waterLogId: json['waterLogId'] as int,
+      amount: (json['amount'] as num).toInt(),
+    );
+  }
+
+  final int waterLogId;
+  final int amount;
+
+  WaterLog toEntity() => WaterLog(id: waterLogId, amount: amount);
 }
 
 /// `DailyMealDto`: o planejado e o registrado de uma refeição do dia.

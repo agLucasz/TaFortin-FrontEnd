@@ -13,10 +13,17 @@ import '../../features/auth/presentation/cubits/session_state.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/register_page.dart';
 import '../../features/auth/presentation/pages/splash_page.dart';
+import '../../features/diet/domain/entities/food.dart';
 import '../../features/diet/presentation/cubits/diet_cubit.dart';
+import '../../features/diet/presentation/cubits/food_editor_cubit.dart';
 import '../../features/diet/presentation/cubits/meal_plan_editor_cubit.dart';
+import '../../features/diet/presentation/cubits/my_foods_cubit.dart';
+import '../../features/diet/presentation/cubits/nutrition_history_cubit.dart';
 import '../../features/diet/presentation/pages/diet_page.dart';
+import '../../features/diet/presentation/pages/food_editor_page.dart';
 import '../../features/diet/presentation/pages/meal_plan_editor_page.dart';
+import '../../features/diet/presentation/pages/my_foods_page.dart';
+import '../../features/diet/presentation/pages/nutrition_history_page.dart';
 import '../../features/home/presentation/cubits/home_cubit.dart';
 import '../../features/home/presentation/pages/home_page.dart';
 import '../../features/profile/presentation/cubits/profile_cubit.dart';
@@ -152,6 +159,39 @@ class AppRouter {
           create: (_) => sl<MealPlanEditorCubit>()..load(),
           child: const MealPlanEditorPage(),
         ),
+      ),
+      GoRoute(
+        path: AppRoutes.nutritionHistory,
+        builder: (context, state) => BlocProvider(
+          create: (_) => sl<NutritionHistoryCubit>()..load(),
+          child: const NutritionHistoryPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.myFoods,
+        builder: (context, state) =>
+            BlocProvider(create: (_) => sl<MyFoodsCubit>()..load(), child: const MyFoodsPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.newFood,
+        builder: (context, state) => BlocProvider(
+          create: (_) => sl<FoodEditorCubit>()..start(),
+          child: const FoodEditorPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.editFood,
+        // A edição recebe o alimento em `extra`; sem ele (link direto), volta à lista.
+        redirect: (context, state) => state.extra is Food ? null : AppRoutes.myFoods,
+        builder: (context, state) {
+          final food = state.extra! as Food;
+
+          return BlocProvider(
+            key: ValueKey(food.id),
+            create: (_) => sl<FoodEditorCubit>()..start(food: food),
+            child: const FoodEditorPage(),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.editProfile,

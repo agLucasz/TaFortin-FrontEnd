@@ -7,6 +7,7 @@ class NutritionTargetsModel {
     required this.proteinTarget,
     required this.carbohydrateTarget,
     required this.fatTarget,
+    this.waterTarget,
   });
 
   factory NutritionTargetsModel.fromJson(Map<String, dynamic> json) {
@@ -15,6 +16,7 @@ class NutritionTargetsModel {
       proteinTarget: (json['proteinTarget'] as num).toInt(),
       carbohydrateTarget: (json['carbohydrateTarget'] as num).toInt(),
       fatTarget: (json['fatTarget'] as num).toInt(),
+      waterTarget: (json['waterTarget'] as num?)?.toInt(),
     );
   }
 
@@ -22,12 +24,14 @@ class NutritionTargetsModel {
   final int proteinTarget;
   final int carbohydrateTarget;
   final int fatTarget;
+  final int? waterTarget;
 
   NutritionTargets toEntity() => NutritionTargets(
     calories: calorieTarget,
     protein: proteinTarget,
     carbohydrates: carbohydrateTarget,
     fat: fatTarget,
+    water: waterTarget,
   );
 
   static Map<String, dynamic> toJson(NutritionTargets targets) => {
@@ -35,5 +39,6 @@ class NutritionTargetsModel {
     'proteinTarget': targets.protein,
     'carbohydrateTarget': targets.carbohydrates,
     'fatTarget': targets.fat,
+    'waterTarget': targets.water,
   };
 }

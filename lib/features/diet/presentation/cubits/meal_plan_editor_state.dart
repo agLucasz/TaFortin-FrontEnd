@@ -19,6 +19,8 @@ class MealPlanEditorState extends Equatable {
     this.fieldErrors = const {},
     this.mealsError,
     this.saveError,
+    this.isGenerating = false,
+    this.generateError,
   });
 
   final MealPlanEditorStatus status;
@@ -48,10 +50,18 @@ class MealPlanEditorState extends Equatable {
   /// Falha ao salvar que não pertence a um campo; exibida no formulário.
   final String? saveError;
 
+  /// A IA está montando o plano.
+  final bool isGenerating;
+
+  /// Falha ao gerar o plano (inclusive a falta do plano Premium).
+  final String? generateError;
+
   bool get hasUnsavedChanges => !isSaved && draft != initialDraft;
 
   /// A sugestão existe e é diferente das metas atuais.
-  bool get canApplySuggestion => suggestedTargets != null && suggestedTargets != draft.targets;
+  bool get canApplySuggestion =>
+      suggestedTargets != null &&
+      suggestedTargets!.copyWith(water: () => null) != draft.targets.copyWith(water: () => null);
 
   String? fieldError(String field) => fieldErrors[field];
 
@@ -67,6 +77,8 @@ class MealPlanEditorState extends Equatable {
     Map<String, String>? fieldErrors,
     ValueGetter<String?>? mealsError,
     ValueGetter<String?>? saveError,
+    bool? isGenerating,
+    ValueGetter<String?>? generateError,
   }) {
     return MealPlanEditorState(
       status: status ?? this.status,
@@ -80,6 +92,8 @@ class MealPlanEditorState extends Equatable {
       fieldErrors: fieldErrors ?? this.fieldErrors,
       mealsError: mealsError == null ? this.mealsError : mealsError(),
       saveError: saveError == null ? this.saveError : saveError(),
+      isGenerating: isGenerating ?? this.isGenerating,
+      generateError: generateError == null ? this.generateError : generateError(),
     );
   }
 
@@ -96,5 +110,7 @@ class MealPlanEditorState extends Equatable {
     fieldErrors,
     mealsError,
     saveError,
+    isGenerating,
+    generateError,
   ];
 }

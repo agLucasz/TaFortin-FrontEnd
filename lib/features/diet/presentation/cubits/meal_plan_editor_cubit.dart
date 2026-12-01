@@ -3,18 +3,21 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/errors/app_exception.dart';
 import '../../../../core/validators/validators.dart';
 import '../../domain/entities/food.dart';
+import '../../domain/entities/meal_plan.dart';
 import '../../domain/entities/meal_plan_draft.dart';
 import '../../domain/entities/meal_type.dart';
 import '../../domain/entities/nutrition_targets.dart';
+import '../../domain/usecases/food_search_usecases.dart';
+import '../../domain/usecases/generate_meal_plan_usecase.dart';
 import '../../domain/usecases/get_meal_plan_editor_data_usecase.dart';
 import '../../domain/usecases/save_meal_plan_usecase.dart';
-import '../../domain/usecases/search_foods_usecase.dart';
 import 'meal_plan_editor_state.dart';
 
 /// Criação e edição do plano alimentar: nome, metas diárias e as refeições
-/// com os alimentos de cada uma.
+/// com os alimentos de cada uma. Assinantes Premium podem pedir uma sugestão
+/// de plano à IA, que abre no editor para revisão.
 class MealPlanEditorCubit extends Cubit<MealPlanEditorState> {
-  MealPlanEditorCubit(this._getData, this._saveMealPlan, this._searchFoods)
+  MealPlanEditorCubit(this._getData, this._saveMealPlan, this.foodSearch, this._generateMealPlan)
     : super(const MealPlanEditorState());
 
   // Chaves dos campos, iguais às da API em minúsculas (`CalorieTarget`).
@@ -23,14 +26,27 @@ class MealPlanEditorCubit extends Cubit<MealPlanEditorState> {
   static const proteinField = 'proteintarget';
   static const carbohydratesField = 'carbohydratetarget';
   static const fatField = 'fattarget';
+  static const waterField = 'watertarget';
 
-  static const _targetFields = {caloriesField, proteinField, carbohydratesField, fatField};
+  static const _targetFields = {
+    caloriesField,
+    proteinField,
+    carbohydratesField,
+    fatField,
+    waterField,
+  };
+
+  static const premiumMessage =
+      'Gerar o plano com IA é um recurso Premium. Assine para receber sugestões de cardápio.';
 
   static const _loadErrorMessage = 'Não foi possível abrir o plano alimentar.';
 
   final GetMealPlanEditorDataUseCase _getData;
   final SaveMealPlanUseCase _saveMealPlan;
-  final SearchFoodsUseCase _searchFoods;
+  final GenerateMealPlanUseCase _generateMealPlan;
+
+  /// Catálogo e Open Food Facts, para o seletor de alimentos.
+  final FoodSearchUseCases foodSearch;
 
   Future<void> load() async {
     emit(state.copyWith(status: MealPlanEditorStatus.loading, errorMessage: () => null));
@@ -59,9 +75,6 @@ class MealPlanEditorCubit extends Cubit<MealPlanEditorState> {
 
   Future<void> retry() => load();
 
-  /// Busca no catálogo para o seletor de alimentos.
-  Future<List<Food>> searchFoods(String query) => _searchFoods(query);
-
   void nameChanged(String name) {
     emit(
       state.copyWith(
@@ -71,9 +84,11 @@ class MealPlanEditorCubit extends Cubit<MealPlanEditorState> {
     );
   }
 
-  /// Atualiza uma meta a partir do texto digitado (vazio vale zero).
+  /// Atualiza uma meta a partir do texto digitado (vazio vale zero; na água,
+  /// vazio usa a meta sugerida pelo peso).
   void targetChanged(String field, String text) {
-    final value = int.tryParse(text.trim()) ?? 0;
+    final parsed = int.tryParse(text.trim());
+    final value = parsed ?? 0;
     final targets = state.draft.targets;
 
     final updated = switch (field) {
@@ -81,6 +96,7 @@ class MealPlanEditorCubit extends Cubit<MealPlanEditorState> {
       proteinField => targets.copyWith(protein: value),
       carbohydratesField => targets.copyWith(carbohydrates: value),
       fatField => targets.copyWith(fat: value),
+      waterField => targets.copyWith(water: () => parsed),
       _ => targets,
     };
 
@@ -164,6 +180,56 @@ class MealPlanEditorCubit extends Cubit<MealPlanEditorState> {
       }
       return meal.copyWith(items: [...meal.items]..removeAt(index));
     });
+  }
+
+  /// Pede à IA um plano com as metas atuais e as refeições escolhidas. O
+  /// resultado substitui as refeições do rascunho (nada é salvo até o usuário
+  /// tocar em salvar). Devolve `true` se deu certo.
+  Future<bool> generate({required List<MealType> mealTypes, String? preferences}) async {
+    if (state.isGenerating || state.isSaving || state.status != MealPlanEditorStatus.ready) {
+      return false;
+    }
+
+    emit(state.copyWith(isGenerating: true, generateError: () => null, saveError: () => null));
+
+    try {
+      final plan = await _generateMealPlan(
+        targets: state.draft.targets,
+        mealTypes: mealTypes,
+        preferences: preferences,
+      );
+      emit(
+        state.copyWith(
+          isGenerating: false,
+          draft: _withGeneratedMeals(plan),
+          mealsError: () => null,
+        ),
+      );
+      return true;
+    } on ForbiddenException {
+      emit(state.copyWith(isGenerating: false, generateError: () => premiumMessage));
+      return false;
+    } on AppException catch (exception) {
+      emit(state.copyWith(isGenerating: false, generateError: () => exception.message));
+      return false;
+    } on Object {
+      emit(
+        state.copyWith(
+          isGenerating: false,
+          generateError: () => 'Não foi possível gerar o plano agora. Tente novamente.',
+        ),
+      );
+      return false;
+    }
+  }
+
+  /// Mantém nome e metas digitados; num plano novo ainda com o nome padrão,
+  /// usa o nome sugerido pela IA.
+  MealPlanDraft _withGeneratedMeals(MealPlan plan) {
+    final generated = MealPlanDraft.fromPlan(plan);
+    final keepName = state.isEditing || state.draft.name.trim() != MealPlanDraft.defaultName;
+
+    return state.draft.copyWith(name: keepName ? null : generated.name, meals: generated.meals);
   }
 
   Future<void> save() async {
@@ -253,6 +319,13 @@ class MealPlanEditorCubit extends Cubit<MealPlanEditorState> {
         NutritionTargets.maxFat,
         'Até ${NutritionTargets.maxFat} g.',
       ),
+      if (targets.water case final water?)
+        waterField: ?outOfRange(
+          water,
+          NutritionTargets.minWater,
+          NutritionTargets.maxWater,
+          'Entre ${NutritionTargets.minWater} e ${NutritionTargets.maxWater} ml.',
+        ),
     };
   }
 

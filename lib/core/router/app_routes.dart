@@ -27,6 +27,17 @@ abstract final class AppRoutes {
   /// Criação e edição do plano alimentar (tela cheia, fora da navegação inferior).
   static const mealPlan = '/diet/plan';
 
+  /// Consumo por dia em gráfico (tela cheia).
+  static const nutritionHistory = '/diet/history';
+
+  /// Alimentos cadastrados pelo usuário e o cadastro/edição de um deles.
+  /// A edição recebe o alimento em `extra`.
+  static const myFoods = '/diet/foods';
+  static const newFood = '/diet/foods/new';
+  static const editFood = '/diet/foods/:id/edit';
+
+  static String editFoodPath(int foodId) => '/diet/foods/$foodId/edit';
+
   /// Cadastro completo do usuário (tela cheia, fora da navegação inferior).
   static const editProfile = '/profile/edit';
 

@@ -31,6 +31,13 @@ void main() {
       });
     });
 
+    test('403 sem corpo (policy de plano) vira ForbiddenException', () {
+      final exception = ApiErrorMapper.fromDioException(_responseError(403, ''));
+
+      expect(exception, isA<ForbiddenException>());
+      expect(exception.message, 'Este recurso não está disponível no seu plano.');
+    });
+
     test('401 vira UnauthorizedException com o título da API', () {
       final exception = ApiErrorMapper.fromDioException(
         _responseError(401, {'title': 'Email ou senha inválidos.', 'status': 401}),

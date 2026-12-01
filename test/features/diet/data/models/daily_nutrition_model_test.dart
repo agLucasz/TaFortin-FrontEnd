@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tafortin/features/diet/data/models/daily_nutrition_model.dart';
+import 'package:tafortin/features/diet/domain/entities/daily_nutrition.dart';
 import 'package:tafortin/features/diet/domain/entities/meal_type.dart';
 import 'package:tafortin/features/diet/domain/entities/nutrients.dart';
 import 'package:tafortin/features/diet/domain/entities/nutrition_targets.dart';
@@ -15,6 +16,14 @@ Map<String, dynamic> _json() => {
     'fatTarget': 84,
   },
   'consumed': {'calories': 413.6, 'protein': 18.9, 'carbohydrates': 61.1, 'fat': 11.2},
+  'water': {
+    'consumed': 800,
+    'target': 2800,
+    'logs': [
+      {'waterLogId': 1, 'amount': 500, 'date': '2026-11-30', 'createdDate': '2026-11-30T19:06:58Z'},
+      {'waterLogId': 3, 'amount': 300, 'date': '2026-11-30', 'createdDate': '2026-11-30T19:10:00Z'},
+    ],
+  },
   'meals': [
     {
       'mealType': 1,
@@ -78,6 +87,10 @@ void main() {
       const Nutrients(calories: 413.6, protein: 18.9, carbohydrates: 61.1, fat: 11.2),
     );
 
+    expect(daily.water.consumed, 800);
+    expect(daily.water.target, 2800);
+    expect(daily.water.lastLog, const WaterLog(id: 3, amount: 300));
+
     final breakfast = daily.meals.first;
     expect(breakfast.mealType, MealType.breakfast);
     expect(breakfast.time, const Duration(hours: 7));
@@ -104,6 +117,7 @@ void main() {
 
     expect(daily.hasMealPlan, isFalse);
     expect(daily.targets, isNull);
+    expect(daily.water, DailyWater.empty);
     expect(daily.meals, isEmpty);
     expect(daily.otherMealTypes, MealType.values);
   });

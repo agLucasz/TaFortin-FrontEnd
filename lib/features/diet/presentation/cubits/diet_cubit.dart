@@ -7,23 +7,20 @@ import '../../../../core/utils/date_utils.dart';
 import '../../domain/entities/daily_nutrition.dart';
 import '../../domain/entities/food.dart';
 import '../../domain/entities/meal_type.dart';
-import '../../domain/usecases/delete_food_log_usecase.dart';
-import '../../domain/usecases/delete_meal_plan_usecase.dart';
+import '../../domain/usecases/diet_diary_usecases.dart';
+import '../../domain/usecases/food_search_usecases.dart';
 import '../../domain/usecases/get_daily_nutrition_usecase.dart';
-import '../../domain/usecases/log_food_usecase.dart';
-import '../../domain/usecases/search_foods_usecase.dart';
 import '../../domain/usecases/watch_diet_changes_usecase.dart';
 import 'diet_state.dart';
 
-/// Aba Dieta: metas e consumo do dia, refeições do plano e o diário
-/// alimentar. Recarrega sozinha quando o plano muda em outra tela.
+/// Aba Dieta: metas e consumo do dia, água, refeições do plano e o diário
+/// alimentar. Recarrega sempre que a dieta muda (aqui ou em outra tela), pelo
+/// aviso do repositório.
 class DietCubit extends Cubit<DietState> {
   DietCubit(
     this._getDailyNutrition,
-    this._logFood,
-    this._deleteFoodLog,
-    this._deleteMealPlan,
-    this._searchFoods,
+    this._actions,
+    this.foodSearch,
     WatchDietChangesUseCase watchChanges, {
     DateTime Function()? now,
   }) : super(_initialState((now ?? DateTime.now)())) {
@@ -34,10 +31,10 @@ class DietCubit extends Cubit<DietState> {
   static const _actionErrorMessage = 'Ocorreu um erro inesperado. Tente novamente.';
 
   final GetDailyNutritionUseCase _getDailyNutrition;
-  final LogFoodUseCase _logFood;
-  final DeleteFoodLogUseCase _deleteFoodLog;
-  final DeleteMealPlanUseCase _deleteMealPlan;
-  final SearchFoodsUseCase _searchFoods;
+  final DietDiaryUseCases _actions;
+
+  /// Catálogo e Open Food Facts, para o seletor de alimentos.
+  final FoodSearchUseCases foodSearch;
   late final StreamSubscription<void> _changesSubscription;
 
   /// Descarta respostas de um dia que o usuário já deixou para trás.
@@ -81,44 +78,84 @@ class DietCubit extends Cubit<DietState> {
 
   /// Registra a refeição exatamente como está no plano.
   Future<bool> logPlannedMeal(DailyMeal meal) {
-    return _runLog(meal.mealType, meal.plannedPortions);
+    return _logPortions(meal.mealType, meal.plannedPortions);
   }
 
   Future<bool> logFood(MealType mealType, Food food, double quantity) {
-    return _runLog(mealType, [FoodPortion(foodId: food.id, quantity: quantity)]);
+    return _logPortions(mealType, [FoodPortion(foodId: food.id, quantity: quantity)]);
   }
 
-  /// Exclui o registro do diário e devolve `true` se deu certo.
-  Future<bool> deleteLog(FoodLog log) async {
-    if (state.isBusy) {
-      return false;
-    }
-
-    emit(state.copyWith(deletingLogId: () => log.id, actionError: () => null));
-
-    return _runAction(
-      () => _deleteFoodLog(log.id),
-      clear: () => state.copyWith(deletingLogId: () => null),
+  /// Corrige a quantidade ou move o registro para outra refeição.
+  Future<bool> updateLog(FoodLog log, {double? quantity, MealType? mealType}) {
+    return _run(
+      () => _actions.updateFoodLog(log, quantity: quantity, mealType: mealType),
+      busy: (state) => state.copyWith(busyLogId: () => log.id),
+      idle: (state) => state.copyWith(busyLogId: () => null),
     );
   }
 
-  /// Inativa o plano; a tela recarrega pelo aviso de alteração.
-  Future<bool> deleteMealPlan() async {
-    if (state.isBusy) {
-      return false;
-    }
-
-    emit(state.copyWith(isDeletingPlan: true, actionError: () => null));
-
-    return _runAction(
-      _deleteMealPlan.call,
-      clear: () => state.copyWith(isDeletingPlan: false),
-      reload: false,
+  Future<bool> deleteLog(FoodLog log) {
+    return _run(
+      () => _actions.deleteFoodLog(log.id),
+      busy: (state) => state.copyWith(busyLogId: () => log.id),
+      idle: (state) => state.copyWith(busyLogId: () => null),
     );
   }
 
-  /// Busca no catálogo para o seletor de alimentos.
-  Future<List<Food>> searchFoods(String query) => _searchFoods(query);
+  /// Repete no dia exibido o que foi comido em [from] (só [mealType], quando
+  /// informado). Devolve quantos alimentos foram copiados, ou `null` se falhar.
+  Future<int?> copyFrom(DateTime from, {MealType? mealType}) async {
+    if (state.isBusy) {
+      return null;
+    }
+
+    emit(state.copyWith(isCopying: true, actionError: () => null));
+
+    try {
+      final copied = await _actions.copyFoodLogs(
+        from: AppDateUtils.startOfDay(from),
+        to: state.date,
+        mealType: mealType,
+      );
+      emit(state.copyWith(isCopying: false));
+      return copied.length;
+    } on Object catch (exception) {
+      _emitActionError((state) => state.copyWith(isCopying: false), exception);
+      return null;
+    }
+  }
+
+  /// [amount] em ml.
+  Future<bool> logWater(int amount) {
+    return _run(
+      () => _actions.logWater(date: state.date, amount: amount),
+      busy: (state) => state.copyWith(isSavingWater: true),
+      idle: (state) => state.copyWith(isSavingWater: false),
+    );
+  }
+
+  /// Desfaz o último copo registrado no dia.
+  Future<bool> undoLastWater() async {
+    final last = state.daily?.water.lastLog;
+    if (last == null) {
+      return false;
+    }
+
+    return _run(
+      () => _actions.deleteWaterLog(last.id),
+      busy: (state) => state.copyWith(isSavingWater: true),
+      idle: (state) => state.copyWith(isSavingWater: false),
+    );
+  }
+
+  /// Inativa o plano; o diário continua salvo.
+  Future<bool> deleteMealPlan() {
+    return _run(
+      _actions.deleteMealPlan.call,
+      busy: (state) => state.copyWith(isDeletingPlan: true),
+      idle: (state) => state.copyWith(isDeletingPlan: false),
+    );
+  }
 
   void _goTo(DateTime date) {
     final day = AppDateUtils.startOfDay(date);
@@ -130,40 +167,47 @@ class DietCubit extends Cubit<DietState> {
     load();
   }
 
-  Future<bool> _runLog(MealType mealType, List<FoodPortion> portions) async {
-    if (state.isBusy || portions.isEmpty) {
-      return false;
+  Future<bool> _logPortions(MealType mealType, List<FoodPortion> portions) {
+    if (portions.isEmpty) {
+      return Future.value(false);
     }
 
-    emit(state.copyWith(savingMeal: () => mealType, actionError: () => null));
-
-    return _runAction(
-      () => _logFood(date: state.date, mealType: mealType, portions: portions),
-      clear: () => state.copyWith(savingMeal: () => null),
+    return _run(
+      () => _actions.logFood(date: state.date, mealType: mealType, portions: portions),
+      busy: (state) => state.copyWith(savingMeal: () => mealType),
+      idle: (state) => state.copyWith(savingMeal: () => null),
     );
   }
 
-  /// Executa a ação, limpa o indicador de progresso com [clear] e recarrega
-  /// o dia para refletir os novos totais.
-  Future<bool> _runAction(
+  /// Executa a ação mostrando o progresso com [busy] e devolve `true` se deu
+  /// certo. O dia recarrega pelo aviso de alteração do repositório.
+  Future<bool> _run(
     Future<Object?> Function() action, {
-    required DietState Function() clear,
-    bool reload = true,
+    required DietState Function(DietState state) busy,
+    required DietState Function(DietState state) idle,
   }) async {
-    try {
-      await action();
-      emit(clear());
-      if (reload) {
-        await load();
-      }
-      return true;
-    } on AppException catch (exception) {
-      emit(clear().copyWith(actionError: () => exception.message));
-      return false;
-    } on Object {
-      emit(clear().copyWith(actionError: () => _actionErrorMessage));
+    if (state.isBusy) {
       return false;
     }
+
+    emit(busy(state.copyWith(actionError: () => null)));
+
+    try {
+      await action();
+      emit(idle(state));
+      return true;
+    } on Object catch (exception) {
+      _emitActionError(idle, exception);
+      return false;
+    }
+  }
+
+  void _emitActionError(DietState Function(DietState state) idle, Object exception) {
+    emit(
+      idle(state).copyWith(
+        actionError: () => exception is AppException ? exception.message : _actionErrorMessage,
+      ),
+    );
   }
 
   @override

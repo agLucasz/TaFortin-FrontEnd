@@ -13,18 +13,23 @@ import '../../domain/entities/meal_type.dart';
 import '../cubits/diet_cubit.dart';
 import '../cubits/diet_state.dart';
 import '../widgets/daily_meal_section.dart';
+import '../widgets/food_quantity_form.dart';
 import '../widgets/food_search_sheet.dart';
 import '../widgets/meal_type_picker_sheet.dart';
 import '../widgets/nutrition_summary.dart';
+import '../widgets/water_tracker.dart';
 
-enum _PlanAction { edit, delete }
+enum _MenuAction { editPlan, deletePlan, copyPreviousDay, history, myFoods }
 
-/// Aba Dieta: metas e consumo do dia, refeições do plano e o registro do que
-/// foi comido, com navegação pelos dias anteriores.
+/// Aba Dieta: metas e consumo do dia, água, refeições do plano e o registro do
+/// que foi comido, com navegação pelos dias anteriores.
 class DietPage extends StatelessWidget {
   const DietPage({super.key});
 
   static const _maxContentWidth = 560.0;
+
+  /// Até onde dá para copiar refeições de dias anteriores.
+  static const _copyWindow = Duration(days: 365);
 
   /// Abre o editor do plano e confirma ao voltar. O dia se atualiza sozinho
   /// pelo aviso de alteração do repositório.
@@ -79,7 +84,7 @@ class DietPage extends StatelessWidget {
     final selection = await showFoodSearchSheet(
       context,
       title: 'Adicionar em ${mealType.label}',
-      search: cubit.searchFoods,
+      search: cubit.foodSearch,
     );
 
     if (selection != null && await cubit.logFood(mealType, selection.food, selection.quantity)) {
@@ -108,6 +113,93 @@ class DietPage extends StatelessWidget {
     }
   }
 
+  static Future<void> _editLog(BuildContext context, FoodLog log) async {
+    final cubit = context.read<DietCubit>();
+
+    final quantity = await showFoodQuantitySheet(
+      context,
+      foodName: log.foodName,
+      per100g: log.per100g,
+      initialQuantity: log.quantity,
+    );
+
+    if (quantity != null && quantity != log.quantity) {
+      await cubit.updateLog(log, quantity: quantity);
+    }
+  }
+
+  static Future<void> _moveLog(BuildContext context, FoodLog log) async {
+    final cubit = context.read<DietCubit>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    final mealType = await showMealTypePickerSheet(
+      context,
+      title: 'Mover ${log.foodName} para',
+      options: [
+        for (final mealType in MealType.values)
+          if (mealType != log.mealType) mealType,
+      ],
+    );
+
+    if (mealType != null && await cubit.updateLog(log, mealType: mealType)) {
+      _showSnackBar(messenger, '${log.foodName} movido para ${mealType.label}.');
+    }
+  }
+
+  /// Repete no dia exibido o que foi comido em outro dia (uma refeição, ou o
+  /// dia inteiro quando [mealType] é `null`).
+  static Future<void> _copyFrom(BuildContext context, DateTime from, {MealType? mealType}) async {
+    final cubit = context.read<DietCubit>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    final copied = await cubit.copyFrom(from, mealType: mealType);
+    if (copied == null) {
+      return;
+    }
+
+    final what = mealType?.label.toLowerCase() ?? 'refeição';
+    _showSnackBar(
+      messenger,
+      copied == 0
+          ? 'Nenhuma $what registrada em ${Formatters.date(from)}.'
+          : '${Formatters.plural(copied, 'alimento copiado', 'alimentos copiados')} '
+                'de ${Formatters.date(from)}.',
+    );
+  }
+
+  static Future<void> _pickDayToCopy(BuildContext context, MealType mealType) async {
+    final state = context.read<DietCubit>().state;
+    final yesterday = state.date.subtract(const Duration(days: 1));
+
+    final from = await showDatePicker(
+      context: context,
+      helpText: 'Copiar ${mealType.label.toLowerCase()} de',
+      initialDate: yesterday,
+      firstDate: state.today.subtract(_copyWindow),
+      lastDate: state.today,
+      selectableDayPredicate: (day) => day != state.date,
+    );
+
+    if (from != null && context.mounted) {
+      await _copyFrom(context, from, mealType: mealType);
+    }
+  }
+
+  static Future<void> _onMenu(BuildContext context, _MenuAction action, DietState state) async {
+    switch (action) {
+      case _MenuAction.editPlan:
+        await _openEditor(context, hasMealPlan: state.daily?.hasMealPlan ?? false);
+      case _MenuAction.deletePlan:
+        await _confirmDeletePlan(context);
+      case _MenuAction.copyPreviousDay:
+        await _copyFrom(context, state.date.subtract(const Duration(days: 1)));
+      case _MenuAction.history:
+        await context.push(AppRoutes.nutritionHistory);
+      case _MenuAction.myFoods:
+        await context.push(AppRoutes.myFoods);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -130,6 +222,7 @@ class DietPage extends StatelessWidget {
           ],
           child: BlocBuilder<DietCubit, DietState>(
             builder: (context, state) {
+              final cubit = context.read<DietCubit>();
               final daily = state.daily;
               final hasMealPlan = daily?.hasMealPlan ?? false;
 
@@ -140,16 +233,15 @@ class DietPage extends StatelessWidget {
                   child: RefreshIndicator(
                     color: AppColors.textPrimary,
                     backgroundColor: AppColors.surfaceElevated,
-                    onRefresh: () => context.read<DietCubit>().load(),
+                    onRefresh: cubit.load,
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
                         _Header(
-                          daily: daily,
-                          isDeletingPlan: state.isDeletingPlan,
-                          onEditPlan: () => _openEditor(context, hasMealPlan: hasMealPlan),
-                          onDeletePlan: () => _confirmDeletePlan(context),
+                          state: state,
+                          onCreatePlan: () => _openEditor(context, hasMealPlan: false),
+                          onMenu: (action) => _onMenu(context, action, state),
                         ),
                         const SizedBox(height: 16),
                         _DayNavigator(state: state),
@@ -158,26 +250,48 @@ class DietPage extends StatelessWidget {
                         else ...[
                           const SizedBox(height: 24),
                           NutritionSummary(consumed: daily.consumed, targets: daily.targets),
+                          const SizedBox(height: 24),
+                          _Card(
+                            child: WaterTracker(
+                              water: daily.water,
+                              isSaving: state.isSavingWater,
+                              enabled: !state.isBusy,
+                              onAdd: cubit.logWater,
+                              onUndo: cubit.undoLastWater,
+                            ),
+                          ),
                           if (!hasMealPlan) ...[
-                            const SizedBox(height: 24),
+                            const SizedBox(height: 16),
                             _CreatePlanCard(
                               hasTargets: daily.targets != null,
                               onCreate: () => _openEditor(context, hasMealPlan: false),
                             ),
                           ],
                           const SizedBox(height: 32),
-                          Text('REFEIÇÕES', style: AppTypography.label),
+                          Row(
+                            children: [
+                              Expanded(child: Text('REFEIÇÕES', style: AppTypography.label)),
+                              if (state.isCopying)
+                                const SizedBox.square(
+                                  dimension: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                            ],
+                          ),
                           const SizedBox(height: 8),
                           for (final meal in daily.meals) ...[
                             const Divider(),
                             DailyMealSection(
                               meal: meal,
                               isSaving: state.savingMeal == meal.mealType,
-                              deletingLogId: state.deletingLogId,
+                              busyLogId: state.busyLogId,
                               enabled: !state.isBusy,
                               onLogPlanned: () => _logPlanned(context, meal),
                               onAddFood: () => _addFood(context, meal.mealType),
-                              onDeleteLog: context.read<DietCubit>().deleteLog,
+                              onCopyFromDay: () => _pickDayToCopy(context, meal.mealType),
+                              onEditLog: (log) => _editLog(context, log),
+                              onMoveLog: (log) => _moveLog(context, log),
+                              onDeleteLog: cubit.deleteLog,
                             ),
                           ],
                           if (daily.meals.isEmpty)
@@ -230,21 +344,16 @@ class DietPage extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({
-    required this.daily,
-    required this.isDeletingPlan,
-    required this.onEditPlan,
-    required this.onDeletePlan,
-  });
+  const _Header({required this.state, required this.onCreatePlan, required this.onMenu});
 
-  final DailyNutrition? daily;
-  final bool isDeletingPlan;
-  final VoidCallback onEditPlan;
-  final VoidCallback onDeletePlan;
+  final DietState state;
+  final VoidCallback onCreatePlan;
+  final ValueChanged<_MenuAction> onMenu;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final daily = state.daily;
     final hasMealPlan = daily?.hasMealPlan ?? false;
 
     return Column(
@@ -258,7 +367,11 @@ class _Header extends StatelessWidget {
                 style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
-            if (isDeletingPlan)
+            if (daily != null && !hasMealPlan) ...[
+              CircleIconButton(icon: Icons.add, tooltip: 'Montar plano', onPressed: onCreatePlan),
+              const SizedBox(width: 8),
+            ],
+            if (state.isDeletingPlan)
               const SizedBox.square(
                 dimension: 42,
                 child: Center(
@@ -268,34 +381,39 @@ class _Header extends StatelessWidget {
                   ),
                 ),
               )
-            else if (hasMealPlan)
-              PopupMenuButton<_PlanAction>(
-                tooltip: 'Opções do plano',
+            else
+              PopupMenuButton<_MenuAction>(
+                tooltip: 'Mais opções',
                 color: AppColors.surfaceElevated,
-                onSelected: (action) => switch (action) {
-                  _PlanAction.edit => onEditPlan(),
-                  _PlanAction.delete => onDeletePlan(),
-                },
+                enabled: !state.isBusy,
+                onSelected: onMenu,
                 itemBuilder: (context) => [
-                  const PopupMenuItem(value: _PlanAction.edit, child: Text('Editar plano')),
-                  PopupMenuItem(
-                    value: _PlanAction.delete,
-                    child: Text(
-                      'Excluir plano',
-                      style: textTheme.bodyLarge?.copyWith(color: AppColors.error),
+                  if (hasMealPlan)
+                    const PopupMenuItem(value: _MenuAction.editPlan, child: Text('Editar plano')),
+                  const PopupMenuItem(value: _MenuAction.history, child: Text('Histórico')),
+                  const PopupMenuItem(value: _MenuAction.myFoods, child: Text('Meus alimentos')),
+                  if (daily != null)
+                    const PopupMenuItem(
+                      value: _MenuAction.copyPreviousDay,
+                      child: Text('Copiar o dia anterior'),
                     ),
-                  ),
+                  if (hasMealPlan)
+                    PopupMenuItem(
+                      value: _MenuAction.deletePlan,
+                      child: Text(
+                        'Excluir plano',
+                        style: textTheme.bodyLarge?.copyWith(color: AppColors.error),
+                      ),
+                    ),
                 ],
                 child: const IgnorePointer(
                   child: CircleIconButton(
-                    icon: Icons.edit_note,
-                    tooltip: 'Opções do plano',
+                    icon: Icons.more_horiz,
+                    tooltip: 'Mais opções',
                     onPressed: null,
                   ),
                 ),
-              )
-            else if (daily != null)
-              CircleIconButton(icon: Icons.add, tooltip: 'Montar plano', onPressed: onEditPlan),
+              ),
           ],
         ),
         const SizedBox(height: 4),
@@ -364,6 +482,25 @@ class _DayNavigator extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: child,
     );
   }
 }

@@ -20,6 +20,11 @@ final class UnauthorizedException extends AppException {
   const UnauthorizedException(super.message);
 }
 
+/// Recurso que o plano de assinatura do usuário não inclui (403).
+final class ForbiddenException extends AppException {
+  const ForbiddenException([super.message = 'Este recurso não está disponível no seu plano.']);
+}
+
 final class NotFoundException extends AppException {
   const NotFoundException(super.message);
 }
